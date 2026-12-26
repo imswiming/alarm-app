@@ -108,12 +108,7 @@ fun AlarmListScreen(
             settings = false
         }
     }
-    val shown = if (tab == 0) {
-        alarms.filter { it.days.isNotEmpty() }
-    } else {
-        // Soonest date first.
-        alarms.filter { it.days.isEmpty() }.sortedBy { it.date ?: LocalDate.now() }
-    }
+    val shown = alarms.filter { it.days.isNotEmpty() == (tab == 0) }.sortedForList(System.currentTimeMillis())
     Scaffold(
         topBar = {
             Column {
@@ -135,7 +130,7 @@ fun AlarmListScreen(
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (warning != null) item {
@@ -157,8 +152,13 @@ fun AlarmListScreen(
                             Text(DateFormat.getTimeFormat(context).format(time), fontSize = 36.sp)
                             // No line limit: long descriptions are shown in full.
                             if (alarm.label.isNotEmpty()) Text(alarm.label, style = MaterialTheme.typography.bodyLarge)
-                            val snoozed = if (alarm.snoozeUntil > System.currentTimeMillis()) " · Snoozed" else ""
-                            Text(describeWhen(alarm) + snoozed, style = MaterialTheme.typography.bodySmall)
+                            val state = when {
+                                alarm.isDone -> "Done · "
+                                alarm.snoozeUntil > System.currentTimeMillis() -> "Snoozed · "
+                                else -> ""
+                            }
+                            val on = if (alarm.isDone && alarm.date == null) "Rang once" else describeWhen(alarm)
+                            Text(state + on, style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = alarm.enabled, onCheckedChange = { onToggle(alarm, it) })
                     }

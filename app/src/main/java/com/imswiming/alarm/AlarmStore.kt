@@ -33,6 +33,13 @@ class AlarmStore(context: Context) {
 
     fun delete(id: Int) = write(all().filter { it.id != id })
 
+    /** Deletes one-off alarms that finished more than a day ago. */
+    fun purgeDone(now: Long) {
+        val alarms = all()
+        val kept = alarms.filterNot { it.isDone && now - it.doneAt >= KEEP_DONE_MS }
+        if (kept.size != alarms.size) write(kept)
+    }
+
     fun newId(): Int = (all().maxOfOrNull { it.id } ?: 0) + 1
 
     private fun write(alarms: List<Alarm>) {
@@ -53,6 +60,7 @@ class AlarmStore(context: Context) {
         .put("snoozeMinutes", a.snoozeMinutes)
         .put("enabled", a.enabled)
         .put("snoozeUntil", a.snoozeUntil)
+        .put("doneAt", a.doneAt)
         .put(
             "reminders",
             JSONArray(a.reminders.map { JSONObject().put("days", it.daysBefore).put("hour", it.hour).put("minute", it.minute) }),
@@ -71,6 +79,7 @@ class AlarmStore(context: Context) {
         snoozeMinutes = o.optInt("snoozeMinutes"),
         enabled = o.optBoolean("enabled", true),
         snoozeUntil = o.optLong("snoozeUntil"),
+        doneAt = o.optLong("doneAt"),
         reminders = o.optJSONArray("reminders")?.let { array ->
             List(array.length()) {
                 val r = array.getJSONObject(it)

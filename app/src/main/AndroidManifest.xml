@@ -53,6 +53,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".CleanupReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".RescheduleReceiver"
             android:directBootAware="true"
             android:exported="false">

@@ -75,4 +75,16 @@ class NextTriggerTest {
             "2026-12-28T09:00",
         ),
     )
+
+    @Test fun listShowsSoonestThenOffThenDone() {
+        val alarms = listOf(
+            Alarm(1, 7, 0, enabled = false, doneAt = at("2026-12-27T07:00")),
+            Alarm(2, 7, 0, date = LocalDate.parse("2027-03-15")),
+            Alarm(3, 5, 0, enabled = false),
+            Alarm(4, 9, 0, date = LocalDate.parse("2026-12-30")),
+            Alarm(5, 7, 0, enabled = false, doneAt = at("2026-12-28T05:00")),
+            Alarm(6, 8, 0),
+        )
+        assertEquals(listOf(6, 4, 2, 3, 5, 1), alarms.sortedForList(at("2026-12-28T06:00"), zone).map { it.id })
+    }
 }

@@ -170,7 +170,7 @@ class AlarmService : Service() {
         }
         val store = AlarmStore(this)
         val alarm = store.get(ringing.id) ?: return
-        val snoozed = alarm.copy(enabled = true, snoozeUntil = until)
+        val snoozed = alarm.copy(enabled = true, snoozeUntil = until, doneAt = 0)
         store.save(snoozed)
         Scheduler.apply(this, snoozed)
     }

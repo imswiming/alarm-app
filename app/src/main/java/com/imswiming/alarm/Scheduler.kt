@@ -23,12 +23,31 @@ object Scheduler {
         val store = AlarmStore(context)
         val now = System.currentTimeMillis()
         store.all().forEach {
-            var alarm = if (it.snoozeUntil in 1..now) it.copy(snoozeUntil = 0, enabled = it.days.isNotEmpty()) else it
+            var alarm = it
+            if (alarm.snoozeUntil in 1..now) {
+                val repeats = alarm.days.isNotEmpty()
+                alarm = alarm.copy(snoozeUntil = 0, enabled = repeats, doneAt = if (repeats) 0 else now)
+            }
             // A dated alarm that passed while the phone was off is finished.
-            if (alarm.enabled && alarm.nextTrigger(now) == null) alarm = alarm.copy(enabled = false)
+            if (alarm.enabled && alarm.nextTrigger(now) == null) alarm = alarm.copy(enabled = false, doneAt = now)
             if (alarm != it) store.save(alarm)
             apply(context, alarm)
         }
+        cleanUp(context)
+    }
+
+    fun cleanUp(context: Context) {
+        AlarmStore(context).purgeDone(System.currentTimeMillis())
+        scheduleCleanup(context)
+    }
+
+    /** Wakes the app (not the screen) when the oldest finished alarm is due for deletion. */
+    fun scheduleCleanup(context: Context) {
+        val oldest = AlarmStore(context).all().filter { it.isDone }.minOfOrNull { it.doneAt } ?: return
+        val operation = PendingIntent.getBroadcast(
+            context, 0, Intent(context, CleanupReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, oldest + KEEP_DONE_MS, operation)
     }
 
     fun setAt(context: Context, id: Int, time: Long) {

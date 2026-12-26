@@ -13,6 +13,7 @@ import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -91,7 +92,12 @@ class AlarmOnDeviceTest {
         screenshot("ringing")
         find(By.text("Dismiss")).click()
         waitUntil("still ringing") { Ringing.current.value == null }
-        assertEquals(false, store.get(1)!!.enabled)
+        assertTrue("not marked done", store.get(1)!!.isDone)
+        // Kept for a day, then deleted.
+        store.purgeDone(System.currentTimeMillis())
+        assertNotNull(store.get(1))
+        store.purgeDone(System.currentTimeMillis() + KEEP_DONE_MS)
+        assertNull(store.get(1))
     }
 
     @Test fun snoozeKeepsAlarmPending() {

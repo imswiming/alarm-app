@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onEdit = { editing = it },
                         onToggle = { alarm, on ->
-                            val changed = alarm.copy(enabled = on, snoozeUntil = 0)
+                            val changed = alarm.copy(enabled = on, snoozeUntil = 0, doneAt = 0)
                             if (on && changed.nextTrigger(System.currentTimeMillis()) == null) {
                                 toast("That date has passed. Pick a new one.")
                                 editing = changed
@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                             editing = null
                         },
                         onSave = {
-                            val alarm = it.copy(enabled = true, snoozeUntil = 0)
+                            val alarm = it.copy(enabled = true, snoozeUntil = 0, doneAt = 0)
                             if (alarm.nextTrigger(System.currentTimeMillis()) == null) {
                                 toast("That time has already passed.")
                             } else if (alarm.reminders.any { r ->
@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Scheduler.cleanUp(this)
         checkPermissions()
     }
 

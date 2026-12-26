@@ -61,11 +61,12 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
           KEYSTORE_PATH: ${{ runner.temp }}/release.p12
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: gradle testReleaseUnitTest assembleRelease
+        run: gradle testDebugUnitTest assembleRelease
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk alarm.apk
           gh release create "v1.${{ github.run_number }}" alarm.apk \
-            --title "1.${{ github.run_number }}" --notes "${{ github.event.head_commit.message }}" --target "$GITHUB_SHA"
+            --title "1.${{ github.run_number }}" --notes "$NOTES" --target "$GITHUB_SHA"

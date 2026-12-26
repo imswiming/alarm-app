@@ -12,9 +12,16 @@ class AlarmReceiver : BroadcastReceiver() {
             val alarm = store.get(id) ?: return
             if (!alarm.enabled) return
             // Line up the next repeat now, in case this ring is never dismissed.
-            val next = alarm.copy(snoozeUntil = 0, enabled = alarm.days.isNotEmpty())
+            // A one-off counts as finished from now; snoozing it undoes that.
+            val repeats = alarm.days.isNotEmpty()
+            val next = alarm.copy(
+                snoozeUntil = 0,
+                enabled = repeats,
+                doneAt = if (repeats) 0 else System.currentTimeMillis(),
+            )
             store.save(next)
             Scheduler.apply(context, next)
+            Scheduler.scheduleCleanup(context)
         }
         context.startForegroundService(Intent(context, AlarmService::class.java).putExtra(EXTRA_ID, id))
     }
@@ -22,4 +29,9 @@ class AlarmReceiver : BroadcastReceiver() {
 
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = Scheduler.rescheduleAll(context)
+}
+
+/** Removes finished alarms once they have been kept for a day. */
+class CleanupReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Scheduler.cleanUp(context)
 }

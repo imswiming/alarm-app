@@ -24,6 +24,8 @@ data class Alarm(
     /** Epoch millis of a pending snooze, or 0. */
     val snoozeUntil: Long = 0,
     val reminders: List<Reminder> = emptyList(),
+    /** When a one-off alarm finished (epoch millis), or 0. It is deleted a day later. */
+    val doneAt: Long = 0,
 )
 
 /** A notification [daysBefore] days ahead of the alarm (0 is the day itself). */
@@ -70,3 +72,13 @@ fun Alarm.nextReminder(now: Long, zone: ZoneId = ZoneId.systemDefault()): DueRem
             .firstOrNull { it.time > now }
     }.minByOrNull { it.time }
 }
+
+const val KEEP_DONE_MS = 24 * 60 * 60 * 1000L
+
+val Alarm.isDone: Boolean get() = days.isEmpty() && !enabled && doneAt > 0
+
+/** Upcoming alarms soonest first, then switched-off ones, then finished ones (latest first). */
+fun List<Alarm>.sortedForList(now: Long, zone: ZoneId = ZoneId.systemDefault()): List<Alarm> = sortedWith(
+    compareBy<Alarm> { if (it.isDone) 2 else if (it.enabled) 0 else 1 }
+        .thenBy { if (it.isDone) -it.doneAt else it.nextTrigger(now, zone) ?: Long.MAX_VALUE },
+)
