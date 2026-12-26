@@ -93,6 +93,14 @@ class AlarmOnDeviceTest {
         }
     }
 
+    private fun waitUntil40(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 40_000
+        while (!condition()) {
+            assertTrue(what, System.currentTimeMillis() < end)
+            Thread.sleep(200)
+        }
+    }
+
     @Test fun ringsWithScreenOffShowsFullTextAndDismisses() {
         ringSoon(Alarm(1, 7, 0, label = LONG_TEXT))
         // Only the full-screen alarm puts the length on the button.
@@ -101,7 +109,7 @@ class AlarmOnDeviceTest {
         assertTrue("screen is off", device.isScreenOn)
         screenshot("ringing")
         find(By.text("Dismiss")).click()
-        waitUntil("still ringing") { Ringing.current.value == null }
+        waitUntil("still ringing") { Ringing.alarms.value.isEmpty() }
         assertTrue("not marked done", store.get(1)!!.isDone)
         // Kept for a day, then deleted.
         store.purgeDone(System.currentTimeMillis())
@@ -119,7 +127,25 @@ class AlarmOnDeviceTest {
         find(By.textStartsWith("Snooze 10"), 40_000)
         screenshot("ringing-in-use")
         find(By.text("Dismiss")).click()
-        waitUntil("still ringing") { Ringing.current.value == null }
+        waitUntil("still ringing") { Ringing.alarms.value.isEmpty() }
+    }
+
+    @Test fun alarmsAtTheSameTimeStack() {
+        store.save(Alarm(7, 7, 0, label = "Feed the cat"))
+        store.save(Alarm(8, 7, 0, label = "Put the bins out"))
+        device.pressHome()
+        device.sleep()
+        val time = System.currentTimeMillis() + 8_000
+        Scheduler.setAt(context, 7, time)
+        Scheduler.setAt(context, 8, time)
+        waitUntil40("both ringing") { Ringing.alarms.value.size == 2 }
+        find(By.text("Feed the cat"))
+        find(By.text("Put the bins out"))
+        screenshot("ringing-stacked")
+        device.findObjects(By.text("Dismiss")).first().click()
+        waitUntil("one should be left") { Ringing.alarms.value.size == 1 }
+        find(By.text("Dismiss")).click()
+        waitUntil("still ringing") { Ringing.alarms.value.isEmpty() }
     }
 
     @Test fun snoozeKeepsAlarmPending() {
@@ -198,6 +224,17 @@ class AlarmOnDeviceTest {
             assertEquals(1, events().size)
             CalendarSync.remove(context, store.get(5)!!)
             assertTrue("deleted but still there", events().isEmpty())
+
+            // A finished one-off keeps its event until the app deletes it a day later.
+            store.save(Alarm(9, 7, 0, label = "Dentist", date = LocalDate.now().plusDays(1)))
+            CalendarSync.sync(context)
+            store.save(store.get(9)!!.copy(enabled = false, doneAt = System.currentTimeMillis()))
+            CalendarSync.sync(context)
+            assertEquals(1, events().count { it.first == "Dentist" })
+            store.save(store.get(9)!!.copy(doneAt = System.currentTimeMillis() - KEEP_DONE_MS))
+            Scheduler.cleanUp(context)
+            assertNull(store.get(9))
+            assertTrue("expired but still there", events().none { it.first == "Dentist" })
         } finally {
             context.contentResolver.delete(calendar, null, null)
             store.calendarId = -1

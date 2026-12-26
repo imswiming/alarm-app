@@ -38,6 +38,7 @@ object Scheduler {
 
     fun cleanUp(context: Context) {
         AlarmStore(context).purgeDone(System.currentTimeMillis())
+        CalendarSync.removeOrphans(context)
         scheduleCleanup(context)
     }
 

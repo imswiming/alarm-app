@@ -48,6 +48,7 @@ object CalendarSync {
     /** Makes the calendar match the alarms. Safe to call as often as needed. */
     fun sync(context: Context) {
         if (!allowed(context)) return
+        removeOrphans(context)
         runCatching {
             val store = AlarmStore(context)
             val calendars = calendars(context)
@@ -60,14 +61,24 @@ object CalendarSync {
     }
 
     fun remove(context: Context, alarm: Alarm) {
-        if (alarm.eventId == 0L || !allowed(context)) return
-        runCatching {
-            context.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, alarm.eventId), null, null)
-        }.onFailure { Log.w("CalendarSync", "Couldn't remove an event", it) }
+        if (alarm.eventId != 0L) delete(context, alarm.eventId)
+    }
+
+    /** Removes the events of alarms the app has deleted itself. Retried until it works. */
+    fun removeOrphans(context: Context) {
+        val store = AlarmStore(context)
+        store.orphanEvents.forEach { if (delete(context, it)) store.orphanEvents = store.orphanEvents - it }
+    }
+
+    private fun delete(context: Context, eventId: Long): Boolean {
+        if (!allowed(context)) return false
+        return runCatching {
+            context.contentResolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), null, null)
+        }.onFailure { Log.w("CalendarSync", "Couldn't remove an event", it) }.isSuccess
     }
 
     private fun syncOne(context: Context, alarm: Alarm, calendarId: Long): Alarm {
-        // A finished alarm's event stays as a record of it, unless the box is unticked.
+        // A finished alarm keeps its event until the app deletes the alarm.
         if (!alarm.showInCalendar || (!alarm.enabled && !alarm.isDone)) {
             remove(context, alarm)
             return alarm.copy(eventId = 0, eventKey = "")

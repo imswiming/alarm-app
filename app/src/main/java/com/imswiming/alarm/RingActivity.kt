@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -69,15 +71,14 @@ class RingActivity : ComponentActivity() {
         )
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                val alarm = Ringing.current.value
-                LaunchedEffect(alarm) { if (alarm == null) finish() }
+                val alarms = Ringing.alarms.value
+                LaunchedEffect(alarms.isEmpty()) { if (alarms.isEmpty()) finish() }
                 // Back should not hide a ringing alarm.
                 BackHandler {}
                 RingScreen(
-                    label = alarm?.label.orEmpty(),
-                    snoozeMinutes = alarm?.snoozeMinutes ?: 10,
-                    onSnooze = { startService(serviceIntent(this@RingActivity, snooze = true)) },
-                    onDismiss = { startService(serviceIntent(this@RingActivity, snooze = false)) },
+                    alarms = alarms,
+                    onSnooze = { startService(serviceIntent(this@RingActivity, snooze = true, id = it)) },
+                    onDismiss = { startService(serviceIntent(this@RingActivity, snooze = false, id = it)) },
                 )
             }
         }
@@ -85,7 +86,7 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RingScreen(label: String, snoozeMinutes: Int, onSnooze: () -> Unit, onDismiss: () -> Unit) {
+private fun RingScreen(alarms: List<Alarm>, onSnooze: (Int) -> Unit, onDismiss: (Int) -> Unit) {
     val context = LocalContext.current
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
@@ -127,30 +128,65 @@ private fun RingScreen(label: String, snoozeMinutes: Int, onSnooze: () -> Unit, 
             fontSize = 20.sp,
         )
         Spacer(Modifier.height(24.dp))
-        Box(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (label.isNotEmpty()) {
-                Text(
-                    label,
-                    color = Color.White,
-                    fontSize = 26.sp,
-                    lineHeight = 34.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                        .background(Color(0x22FFFFFF), RoundedCornerShape(24.dp))
-                        .padding(20.dp),
-                )
+        val single = alarms.singleOrNull()
+        if (single != null) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (single.label.isNotEmpty()) Description(single.label)
+            }
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = { onSnooze(single.id) }, modifier = Modifier.fillMaxWidth().height(112.dp)) {
+                Text("Snooze ${single.snoozeMinutes} min", fontSize = 28.sp)
+            }
+            Spacer(Modifier.height(20.dp))
+            OutlinedButton(onClick = { onDismiss(single.id) }, modifier = Modifier.fillMaxWidth().height(80.dp)) {
+                Text("Dismiss", color = Color.White, fontSize = 22.sp)
+            }
+        } else {
+            // Several at once: stacked, each with its own buttons.
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                alarms.forEach { alarm ->
+                    Column(
+                        Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(24.dp)).padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            alarm.label.ifEmpty { "Alarm" },
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            lineHeight = 30.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { onSnooze(alarm.id) }, modifier = Modifier.weight(1f).height(64.dp)) {
+                                Text("Snooze ${alarm.snoozeMinutes} min", fontSize = 18.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { onDismiss(alarm.id) },
+                                modifier = Modifier.weight(1f).height(64.dp),
+                            ) { Text("Dismiss", color = Color.White, fontSize = 18.sp) }
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(112.dp)) {
-            Text("Snooze $snoozeMinutes min", fontSize = 28.sp)
-        }
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(80.dp)) {
-            Text("Dismiss", color = Color.White, fontSize = 22.sp)
-        }
     }
+}
+
+@Composable
+private fun Description(text: String) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+            .padding(20.dp),
+    )
 }

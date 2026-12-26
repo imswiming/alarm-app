@@ -32,6 +32,11 @@ class AlarmStore(context: Context) {
         get() = prefs.getLong("calendarId", -1)
         set(value) = prefs.edit().putLong("calendarId", value).apply()
 
+    /** Calendar events of deleted alarms that still need removing. */
+    var orphanEvents: Set<Long>
+        get() = prefs.getStringSet("orphanEvents", emptySet()).orEmpty().map { it.toLong() }.toSet()
+        set(value) = prefs.edit().putStringSet("orphanEvents", value.map { it.toString() }.toSet()).apply()
+
     fun snoozeFor(alarm: Alarm) = if (alarm.snoozeMinutes > 0) alarm.snoozeMinutes else defaultSnooze
 
     fun save(alarm: Alarm) = write(all().filter { it.id != alarm.id } + alarm)
@@ -42,7 +47,10 @@ class AlarmStore(context: Context) {
     fun purgeDone(now: Long) {
         val alarms = all()
         val kept = alarms.filterNot { it.isDone && now - it.doneAt >= KEEP_DONE_MS }
-        if (kept.size != alarms.size) write(kept)
+        if (kept.size == alarms.size) return
+        // Their calendar events go too; remember them until that has been done.
+        orphanEvents = orphanEvents + (alarms - kept.toSet()).map { it.eventId }.filter { it != 0L }
+        write(kept)
     }
 
     fun newId(): Int = (all().maxOfOrNull { it.id } ?: 0) + 1
