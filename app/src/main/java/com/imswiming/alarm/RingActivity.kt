@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.core.RepeatMode
@@ -172,8 +173,13 @@ private fun RingScreen(alarms: List<Alarm>, onSnooze: (Int) -> Unit, onDismiss: 
                             lineHeight = 30.sp,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = { onSnooze(alarm.id) }, modifier = Modifier.weight(1f).height(64.dp)) {
-                                Text("Snooze ${alarm.snoozeMinutes} min", fontSize = 18.sp)
+                            Button(
+                                onClick = { onSnooze(alarm.id) },
+                                modifier = Modifier.weight(1f).height(64.dp),
+                                // Narrower padding so the label fits on one line.
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                            ) {
+                                Text("Snooze ${alarm.snoozeMinutes} min", fontSize = 17.sp, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { onDismiss(alarm.id) },
