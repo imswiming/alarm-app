@@ -1,0 +1,111 @@
+package com.imswiming.alarm
+
+import android.content.Context
+import android.content.Intent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+
+private const val LONG_TEXT =
+    "Take the blue folder to the meeting, ring the supplier about the late delivery, " +
+        "water the plants on the deck, and do not forget the very last word: pineapple"
+
+/** Runs on an emulator: real system alarms, real ringing screen. */
+@RunWith(AndroidJUnit4::class)
+class AlarmOnDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+    private val store = AlarmStore(context)
+
+    @Before fun setUp() {
+        device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        device.wakeUp()
+        device.executeShellCommand("wm dismiss-keyguard")
+        store.all().forEach {
+            Scheduler.cancel(context, it.id)
+            store.delete(it.id)
+        }
+    }
+
+    @After fun tearDown() {
+        context.stopService(Intent(context, AlarmService::class.java))
+        device.wakeUp()
+        device.pressHome()
+    }
+
+    private fun find(selector: BySelector, timeout: Long = 15_000): UiObject2 {
+        val found = device.wait(Until.findObject(selector), timeout)
+        assertNotNull("Not on screen: $selector", found)
+        return found
+    }
+
+    private fun screenshot(name: String) {
+        device.waitForIdle()
+        device.executeShellCommand("screencap -p /sdcard/Download/$name.png")
+    }
+
+    private fun ringSoon(alarm: Alarm) {
+        store.save(alarm)
+        // Screen off, so the alarm has to wake the phone by itself.
+        device.pressHome()
+        device.sleep()
+        Scheduler.setAt(context, alarm.id, System.currentTimeMillis() + 8_000)
+    }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!condition()) {
+            assertTrue(what, System.currentTimeMillis() < end)
+            Thread.sleep(200)
+        }
+    }
+
+    @Test fun ringsWithScreenOffShowsFullTextAndDismisses() {
+        ringSoon(Alarm(1, 7, 0, label = LONG_TEXT))
+        find(By.textContains("Dismiss"), 40_000)
+        find(By.textContains("pineapple"))
+        screenshot("ringing")
+        find(By.text("Dismiss")).click()
+        waitUntil("still ringing") { Ringing.current.value == null }
+        assertEquals(false, store.get(1)!!.enabled)
+    }
+
+    @Test fun snoozeKeepsAlarmPending() {
+        ringSoon(Alarm(2, 7, 0, label = "Snooze me"))
+        find(By.textStartsWith("Snooze 10"), 40_000).click()
+        waitUntil("not snoozed") { (store.get(2)?.snoozeUntil ?: 0) > System.currentTimeMillis() }
+        assertTrue(store.get(2)!!.enabled)
+        Scheduler.cancel(context, 2)
+    }
+
+    @Test fun addsAlarmsIntoSeparateLists() {
+        store.save(
+            Alarm(3, 9, 30, date = LocalDate.now().plusDays(40), label = LONG_TEXT),
+        )
+        context.startActivity(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        find(By.text("+")).click()
+        find(By.text("Save"))
+        screenshot("editor")
+        find(By.text("Save")).click()
+        find(By.text("Every day"))
+        screenshot("repeating-list")
+        find(By.text("One-off")).click()
+        find(By.textContains("pineapple"))
+        screenshot("one-off-list")
+    }
+}

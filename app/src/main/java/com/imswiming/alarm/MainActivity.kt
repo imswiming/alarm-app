@@ -1,0 +1,156 @@
+package com.imswiming.alarm
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import java.time.DayOfWeek
+
+class MainActivity : ComponentActivity() {
+    private var needsNotifications by mutableStateOf(false)
+    private var needsFullScreen by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Scheduler.rescheduleAll(this)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+
+        val store = AlarmStore(this)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                var alarms by remember { mutableStateOf(store.all()) }
+                var editing by remember { mutableStateOf<Alarm?>(null) }
+                var tab by remember { mutableIntStateOf(0) }
+                DisposableEffect(Unit) {
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> alarms = store.all() }
+                    store.prefs.registerOnSharedPreferenceChangeListener(listener)
+                    alarms = store.all()
+                    onDispose { store.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+                }
+
+                fun save(alarm: Alarm) {
+                    store.save(alarm)
+                    Scheduler.apply(this, alarm)
+                }
+
+                val current = editing
+                if (current == null) {
+                    AlarmListScreen(
+                        alarms = alarms,
+                        warning = when {
+                            needsNotifications -> "Notifications are off, so alarms can't show. Tap to fix."
+                            needsFullScreen -> "Full-screen alarms are off. Tap to fix."
+                            else -> null
+                        },
+                        onFix = ::openPermissionSettings,
+                        tab = tab,
+                        onTab = { tab = it },
+                        onAdd = {
+                            val days = if (tab == 0) DayOfWeek.entries.toSet() else emptySet()
+                            editing = Alarm(store.newId(), 7, 0, days = days)
+                        },
+                        onEdit = { editing = it },
+                        onToggle = { alarm, on ->
+                            val changed = alarm.copy(enabled = on, snoozeUntil = 0)
+                            if (on && changed.nextTrigger(System.currentTimeMillis()) == null) {
+                                toast("That date has passed. Pick a new one.")
+                                editing = changed
+                            } else {
+                                save(changed)
+                                if (on) announce(changed)
+                            }
+                        },
+                        onTest = {
+                            Scheduler.setAt(this, TEST_ID, System.currentTimeMillis() + 10_000)
+                            toast("Test alarm in 10 seconds. You can lock the phone now.")
+                        },
+                    )
+                } else {
+                    EditScreen(
+                        initial = current,
+                        isNew = alarms.none { it.id == current.id },
+                        onCancel = { editing = null },
+                        onDelete = {
+                            Scheduler.cancel(this, current.id)
+                            store.delete(current.id)
+                            editing = null
+                        },
+                        onSave = {
+                            val alarm = it.copy(enabled = true, snoozeUntil = 0)
+                            if (alarm.nextTrigger(System.currentTimeMillis()) == null) {
+                                toast("That time has already passed.")
+                            } else {
+                                save(alarm)
+                                announce(alarm)
+                                // Show the list the alarm landed in.
+                                tab = if (alarm.days.isEmpty()) 1 else 0
+                                editing = null
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkPermissions()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        checkPermissions()
+    }
+
+    private fun checkPermissions() {
+        val manager = getSystemService(NotificationManager::class.java)
+        needsNotifications = !manager.areNotificationsEnabled() ||
+            (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        needsFullScreen = Build.VERSION.SDK_INT >= 34 && !manager.canUseFullScreenIntent()
+    }
+
+    private fun openPermissionSettings() {
+        val intent = if (!needsNotifications && Build.VERSION.SDK_INT >= 34) {
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+        } else {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        startActivity(intent)
+    }
+
+    private fun announce(alarm: Alarm) {
+        val now = System.currentTimeMillis()
+        val next = alarm.nextTrigger(now) ?: return
+        val minutes = (next - now + 59_999) / 60_000
+        val days = minutes / 1440
+        val hours = minutes % 1440 / 60
+        val parts = listOfNotNull(
+            "$days d".takeIf { days > 0 },
+            "$hours h".takeIf { hours > 0 },
+            "${minutes % 60} min".takeIf { minutes % 60 > 0 },
+        )
+        toast("Alarm in ${parts.joinToString(" ")}")
+    }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+}

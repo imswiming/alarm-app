@@ -1,0 +1,12 @@
+build/
+.gradle/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+# Signing key: never commit
+signing/
+*.p12
+*.jks
+*.keystore

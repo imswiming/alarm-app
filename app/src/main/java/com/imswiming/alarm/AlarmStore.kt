@@ -1,0 +1,65 @@
+package com.imswiming.alarm
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/**
+ * Alarms are kept in device-protected storage so they can still ring after a
+ * restart, before the phone has been unlocked.
+ */
+class AlarmStore(context: Context) {
+    val prefs: SharedPreferences = context.createDeviceProtectedStorageContext()
+        .getSharedPreferences("alarms", Context.MODE_PRIVATE)
+
+    fun all(): List<Alarm> {
+        val array = JSONArray(prefs.getString("alarms", "[]"))
+        return List(array.length()) { fromJson(array.getJSONObject(it)) }
+            .sortedBy { it.hour * 60 + it.minute }
+    }
+
+    fun get(id: Int): Alarm? = all().find { it.id == id }
+
+    fun save(alarm: Alarm) = write(all().filter { it.id != alarm.id } + alarm)
+
+    fun delete(id: Int) = write(all().filter { it.id != id })
+
+    fun newId(): Int = (all().maxOfOrNull { it.id } ?: 0) + 1
+
+    private fun write(alarms: List<Alarm>) {
+        val array = JSONArray()
+        alarms.forEach { array.put(toJson(it)) }
+        prefs.edit().putString("alarms", array.toString()).commit()
+    }
+
+    private fun toJson(a: Alarm) = JSONObject()
+        .put("id", a.id)
+        .put("hour", a.hour)
+        .put("minute", a.minute)
+        .put("days", a.days.sumOf { 1 shl it.ordinal })
+        .put("date", a.date?.toString() ?: "")
+        .put("label", a.label)
+        .put("sound", a.sound)
+        .put("vibrate", a.vibrate)
+        .put("snoozeMinutes", a.snoozeMinutes)
+        .put("enabled", a.enabled)
+        .put("snoozeUntil", a.snoozeUntil)
+
+    // Use opt* with defaults for any field added later, so updates keep old alarms.
+    private fun fromJson(o: JSONObject) = Alarm(
+        id = o.getInt("id"),
+        hour = o.getInt("hour"),
+        minute = o.getInt("minute"),
+        days = DayOfWeek.entries.filter { o.optInt("days") and (1 shl it.ordinal) != 0 }.toSet(),
+        date = o.optString("date").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+        label = o.optString("label"),
+        sound = o.optString("sound"),
+        vibrate = o.optBoolean("vibrate", true),
+        snoozeMinutes = o.optInt("snoozeMinutes", 10),
+        enabled = o.optBoolean("enabled", true),
+        snoozeUntil = o.optLong("snoozeUntil"),
+    )
+}
