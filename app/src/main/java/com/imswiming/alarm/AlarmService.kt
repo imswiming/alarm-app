@@ -47,6 +47,12 @@ class AlarmService : Service() {
         finish()
     }
 
+    // Lighting the screen at once would make Android show a small banner instead of the
+    // full-screen alarm, so only step in if the screen is still off a moment later.
+    private val wake = Runnable {
+        if (!getSystemService(PowerManager::class.java).isInteractive) wakeScreen()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,7 +80,8 @@ class AlarmService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ringing")
             .apply { acquire(RING_LIMIT_MS + 10_000) }
-        wakeScreen()
+        handler.removeCallbacks(wake)
+        handler.postDelayed(wake, 3_000)
 
         play(alarm.sound)
         if (alarm.vibrate) {
@@ -189,6 +196,7 @@ class AlarmService : Service() {
     }
 
     private fun stopNoise() {
+        handler.removeCallbacks(wake)
         player?.release()
         player = null
         getSystemService(Vibrator::class.java).cancel()

@@ -87,7 +87,8 @@ class AlarmOnDeviceTest {
 
     @Test fun ringsWithScreenOffShowsFullTextAndDismisses() {
         ringSoon(Alarm(1, 7, 0, label = LONG_TEXT))
-        find(By.textContains("Dismiss"), 40_000)
+        // Only the full-screen alarm puts the length on the button.
+        find(By.textStartsWith("Snooze 10"), 40_000)
         find(By.textContains("pineapple"))
         assertTrue("screen is off", device.isScreenOn)
         screenshot("ringing")
