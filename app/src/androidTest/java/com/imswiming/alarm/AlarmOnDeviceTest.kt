@@ -125,6 +125,9 @@ class AlarmOnDeviceTest {
         device.pressHome()
         Scheduler.setAt(context, 6, System.currentTimeMillis() + 8_000)
         find(By.textStartsWith("Snooze 10"), 40_000)
+        // Long enough for a banner to drop down, if there were one.
+        Thread.sleep(4_000)
+        assertNull("banner over the alarm screen", device.findObject(By.text("Snooze")))
         screenshot("ringing-in-use")
         find(By.text("Dismiss")).click()
         waitUntil("still ringing") { Ringing.alarms.value.isEmpty() }

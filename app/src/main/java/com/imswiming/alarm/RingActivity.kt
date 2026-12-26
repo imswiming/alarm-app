@@ -56,6 +56,16 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 class RingActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        Ringing.onScreen = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Ringing.onScreen = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Set in code as well as in the manifest: some phones only honour one.

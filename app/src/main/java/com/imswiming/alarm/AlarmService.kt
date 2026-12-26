@@ -27,6 +27,9 @@ import androidx.core.app.ServiceCompat
 /** The alarms ringing right now, oldest first. */
 object Ringing {
     val alarms = mutableStateOf(emptyList<Alarm>())
+
+    /** Whether the full-screen display is showing. */
+    var onScreen = false
 }
 
 /** Stands for every ringing alarm at once. */
@@ -35,6 +38,7 @@ const val ALL_ALARMS = Int.MIN_VALUE
 private const val ACTION_SNOOZE = "snooze"
 private const val ACTION_DISMISS = "dismiss"
 private const val CHANNEL_RINGING = "ringing"
+private const val CHANNEL_QUIET = "ringing_quiet"
 private const val CHANNEL_MISSED = "missed"
 private const val NOTIFICATION_RINGING = 1
 private const val RING_LIMIT_MS = 10 * 60 * 1000L
@@ -52,9 +56,17 @@ class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastStartId = 0
 
-    // Lighting the screen at once would make Android show a small banner instead of the
-    // full-screen alarm, so only step in if the screen is still off a moment later.
-    private val wake = Runnable {
+    /** True while the app opens the full screen itself, so no banner should drop over it. */
+    private var quiet = false
+
+    // A moment after ringing starts, step in if something didn't work: fall back to the
+    // loud notification if the full screen never opened, and light a screen still off.
+    // (Lighting it at once would make Android show a banner instead of the full screen.)
+    private val check = Runnable {
+        if (quiet && !Ringing.onScreen) {
+            quiet = false
+            showNotification()
+        }
         if (!getSystemService(PowerManager::class.java).isInteractive) wakeScreen()
     }
 
@@ -77,12 +89,13 @@ class AlarmService : Service() {
     /** Adds [alarm] to whatever is already ringing. */
     private fun ring(alarm: Alarm) {
         Ringing.alarms.value = Ringing.alarms.value.filter { it.id != alarm.id } + alarm
+        quiet = Settings.canDrawOverlays(this)
         showNotification()
         holdAwake()
 
         // With "Display over other apps" allowed, take over the screen even while the
         // phone is in use, when Android would otherwise only show a banner.
-        if (Settings.canDrawOverlays(this)) {
+        if (quiet) {
             startActivity(Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         updateNoise()
@@ -124,8 +137,8 @@ class AlarmService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ringing")
             .apply { acquire(RING_LIMIT_MS + 10_000) }
-        handler.removeCallbacks(wake)
-        handler.postDelayed(wake, 3_000)
+        handler.removeCallbacks(check)
+        handler.postDelayed(check, 3_000)
     }
 
     /** One sound at a time (the newest alarm's), vibrating if any of them asks for it. */
@@ -195,6 +208,9 @@ class AlarmService : Service() {
             NotificationChannel(CHANNEL_RINGING, "Ringing alarm", NotificationManager.IMPORTANCE_HIGH)
                 .apply { setSound(null, null) },
         )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_QUIET, "Ringing alarm (full screen showing)", NotificationManager.IMPORTANCE_LOW),
+        )
         val screen = PendingIntent.getActivity(
             this, 1, Intent(this, RingActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -210,7 +226,7 @@ class AlarmService : Service() {
             ),
         ).build()
         val text = alarms.map { it.label }.filter { it.isNotEmpty() }.joinToString("\n")
-        return Notification.Builder(this, CHANNEL_RINGING)
+        val builder = Notification.Builder(this, if (quiet) CHANNEL_QUIET else CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle(if (single != null) "Alarm" else "${alarms.size} alarms")
             .setContentText(text)
@@ -219,10 +235,10 @@ class AlarmService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setContentIntent(screen)
-            .setFullScreenIntent(screen, true)
             .addAction(action(if (single != null) "Snooze" else "Snooze all", true))
             .addAction(action(if (single != null) "Dismiss" else "Dismiss all", false))
-            .build()
+        if (!quiet) builder.setFullScreenIntent(screen, true)
+        return builder.build()
     }
 
     private fun notifyMissed(alarm: Alarm) {
@@ -255,7 +271,7 @@ class AlarmService : Service() {
     }
 
     private fun stopNoise() {
-        handler.removeCallbacks(wake)
+        handler.removeCallbacks(check)
         player?.release()
         player = null
         playing = null
