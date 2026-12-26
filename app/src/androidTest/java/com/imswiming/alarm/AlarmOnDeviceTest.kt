@@ -89,6 +89,7 @@ class AlarmOnDeviceTest {
         ringSoon(Alarm(1, 7, 0, label = LONG_TEXT))
         find(By.textContains("Dismiss"), 40_000)
         find(By.textContains("pineapple"))
+        assertTrue("screen is off", device.isScreenOn)
         screenshot("ringing")
         find(By.text("Dismiss")).click()
         waitUntil("still ringing") { Ringing.current.value == null }

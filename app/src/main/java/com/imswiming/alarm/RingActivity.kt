@@ -1,6 +1,8 @@
 package com.imswiming.alarm
 
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -32,6 +34,17 @@ import java.util.Date
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Set in code as well as in the manifest: some phones only honour one.
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val alarm = Ringing.current.value

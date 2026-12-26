@@ -40,6 +40,7 @@ fun serviceIntent(context: Context, snooze: Boolean): Intent =
 class AlarmService : Service() {
     private var player: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var screenLock: PowerManager.WakeLock? = null
     private val handler = Handler(Looper.getMainLooper())
     private val timeout = Runnable {
         Ringing.current.value?.let { notifyMissed(it) }
@@ -73,6 +74,7 @@ class AlarmService : Service() {
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alarm:ringing")
             .apply { acquire(RING_LIMIT_MS + 10_000) }
+        wakeScreen()
 
         play(alarm.sound)
         if (alarm.vibrate) {
@@ -84,6 +86,17 @@ class AlarmService : Service() {
         }
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, RING_LIMIT_MS)
+    }
+
+    /**
+     * Lights the screen directly. The full-screen notification should do this, but
+     * some phones ignore it. The deprecated flags are still the way to do it from a service.
+     */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        screenLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "alarm:screen")
+            .apply { acquire(RING_LIMIT_MS) }
     }
 
     private fun alarmAudio() = AudioAttributes.Builder()
@@ -181,6 +194,8 @@ class AlarmService : Service() {
         getSystemService(Vibrator::class.java).cancel()
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
+        screenLock?.takeIf { it.isHeld }?.release()
+        screenLock = null
     }
 
     private fun finish() {
