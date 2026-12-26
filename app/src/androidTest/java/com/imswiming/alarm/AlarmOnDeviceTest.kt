@@ -110,6 +110,18 @@ class AlarmOnDeviceTest {
         assertNull(store.get(1))
     }
 
+    @Test fun fillsTheScreenWhileThePhoneIsInUse() {
+        device.executeShellCommand("appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
+        store.save(Alarm(6, 7, 0, label = LONG_TEXT))
+        // Screen on and on the home screen, where Android alone would only show a banner.
+        device.pressHome()
+        Scheduler.setAt(context, 6, System.currentTimeMillis() + 8_000)
+        find(By.textStartsWith("Snooze 10"), 40_000)
+        screenshot("ringing-in-use")
+        find(By.text("Dismiss")).click()
+        waitUntil("still ringing") { Ringing.current.value == null }
+    }
+
     @Test fun snoozeKeepsAlarmPending() {
         ringSoon(Alarm(2, 7, 0, label = "Snooze me"))
         find(By.textStartsWith("Snooze 10"), 40_000).click()

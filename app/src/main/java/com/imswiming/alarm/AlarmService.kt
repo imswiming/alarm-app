@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.ServiceCompat
 
@@ -82,6 +83,12 @@ class AlarmService : Service() {
             .apply { acquire(RING_LIMIT_MS + 10_000) }
         handler.removeCallbacks(wake)
         handler.postDelayed(wake, 3_000)
+
+        // With "Display over other apps" allowed, take over the screen even while the
+        // phone is in use, when Android would otherwise only show a banner.
+        if (Settings.canDrawOverlays(this)) {
+            startActivity(Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
 
         play(alarm.sound)
         if (alarm.vibrate) {

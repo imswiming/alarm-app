@@ -6,7 +6,7 @@ status=$?
 # Print which test failed and why.
 [ $status -ne 0 ] && grep -rhA15 "<failure" app/build/outputs/androidTest-results
 mkdir -p screenshots
-for name in ringing reminder editor reminder-dialog editor-bottom repeating-list one-off-list; do
+for name in ringing ringing-in-use reminder editor reminder-dialog editor-bottom repeating-list one-off-list; do
   adb pull "/sdcard/Download/$name.png" screenshots/
 done
 exit $status

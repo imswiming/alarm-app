@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Date
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import java.text.SimpleDateFormat
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,35 +73,84 @@ class RingActivity : ComponentActivity() {
                 LaunchedEffect(alarm) { if (alarm == null) finish() }
                 // Back should not hide a ringing alarm.
                 BackHandler {}
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(DateFormat.getTimeFormat(this@RingActivity).format(Date()), fontSize = 64.sp)
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            contentAlignment = Alignment.TopCenter,
-                        ) {
-                            Text(
-                                alarm?.label.orEmpty(),
-                                style = MaterialTheme.typography.headlineSmall,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        Spacer(Modifier.height(24.dp))
-                        Button(
-                            onClick = { startService(serviceIntent(this@RingActivity, snooze = true)) },
-                            modifier = Modifier.fillMaxWidth().height(96.dp),
-                        ) { Text("Snooze ${alarm?.snoozeMinutes ?: 10} min", fontSize = 24.sp) }
-                        Spacer(Modifier.height(24.dp))
-                        OutlinedButton(
-                            onClick = { startService(serviceIntent(this@RingActivity, snooze = false)) },
-                            modifier = Modifier.fillMaxWidth().height(72.dp),
-                        ) { Text("Dismiss", fontSize = 20.sp) }
-                    }
-                }
+                RingScreen(
+                    label = alarm?.label.orEmpty(),
+                    snoozeMinutes = alarm?.snoozeMinutes ?: 10,
+                    onSnooze = { startService(serviceIntent(this@RingActivity, snooze = true)) },
+                    onDismiss = { startService(serviceIntent(this@RingActivity, snooze = false)) },
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun RingScreen(label: String, snoozeMinutes: Int, onSnooze: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = Date()
+        }
+    }
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+        initialValue = 1f,
+        targetValue = 1.2f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "size",
+    )
+    val background = Brush.verticalGradient(listOf(Color(0xFF3B1D73), Color(0xFF141218), Color(0xFF0B0A0F)))
+
+    Column(
+        Modifier.fillMaxSize().background(background).safeDrawingPadding().padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(16.dp))
+        Icon(
+            painterResource(R.drawable.ic_alarm),
+            contentDescription = null,
+            tint = Color(0xFFD0BCFF),
+            modifier = Modifier.size(56.dp).scale(pulse),
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            DateFormat.getTimeFormat(context).format(now),
+            color = Color.White,
+            fontSize = 72.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Text(
+            SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(now),
+            color = Color(0xFFCAC4D0),
+            fontSize = 20.sp,
+        )
+        Spacer(Modifier.height(24.dp))
+        Box(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (label.isNotEmpty()) {
+                Text(
+                    label,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 34.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                        .background(Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+                        .padding(20.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(112.dp)) {
+            Text("Snooze $snoozeMinutes min", fontSize = 28.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(80.dp)) {
+            Text("Dismiss", color = Color.White, fontSize = 22.sp)
         }
     }
 }

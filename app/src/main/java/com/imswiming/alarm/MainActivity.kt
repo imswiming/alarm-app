@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private var needsNotifications by mutableStateOf(false)
     private var needsFullScreen by mutableStateOf(false)
     private var needsCalendar by mutableStateOf(false)
+    private var needsOverlay by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
                         warning = when {
                             needsNotifications -> "Notifications are off, so alarms can't show. Tap to fix."
                             needsFullScreen -> "Full-screen alarms are off. Tap to fix."
+                            needsOverlay ->
+                                "To fill the screen while you're using the phone, allow Display over other apps. Tap to fix."
                             needsCalendar && alarms.any { it.showInCalendar } ->
                                 "Calendar access is off, so alarms aren't added to your calendar. Tap to fix."
                             else -> null
@@ -164,17 +167,19 @@ class MainActivity : ComponentActivity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
         needsFullScreen = Build.VERSION.SDK_INT >= 34 && !manager.canUseFullScreenIntent()
         needsCalendar = !CalendarSync.allowed(this)
+        needsOverlay = !Settings.canDrawOverlays(this)
     }
 
+    /** Opens the settings page for whichever problem the warning is showing. */
     private fun openPermissionSettings() {
-        if (!needsNotifications && !needsFullScreen && needsCalendar) {
-            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-            return startActivity(details)
-        }
-        val intent = if (!needsNotifications && Build.VERSION.SDK_INT >= 34) {
-            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
-        } else {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        val app = Uri.parse("package:$packageName")
+        val intent = when {
+            needsNotifications ->
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            needsFullScreen && Build.VERSION.SDK_INT >= 34 ->
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app)
+            needsOverlay -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app)
+            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
         }
         startActivity(intent)
     }
