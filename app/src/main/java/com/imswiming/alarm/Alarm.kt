@@ -18,11 +18,19 @@ data class Alarm(
     /** Sound URI, or empty for the phone's default alarm sound. */
     val sound: String = "",
     val vibrate: Boolean = true,
-    val snoozeMinutes: Int = 10,
+    /** 0 means use the default from settings. */
+    val snoozeMinutes: Int = 0,
     val enabled: Boolean = true,
     /** Epoch millis of a pending snooze, or 0. */
     val snoozeUntil: Long = 0,
+    val reminders: List<Reminder> = emptyList(),
 )
+
+/** A notification [daysBefore] days ahead of the alarm (0 is the day itself). */
+data class Reminder(val daysBefore: Int, val hour: Int, val minute: Int)
+
+/** When the next reminder is due, and the date of the alarm it is about. */
+data class DueReminder(val time: Long, val alarmDate: LocalDate)
 
 /**
  * The next time (epoch millis) this alarm should ring after [now], ignoring whether
@@ -42,4 +50,23 @@ fun Alarm.nextTrigger(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
     return candidates
         .map { ZonedDateTime.of(it.atTime(hour, minute), zone).toInstant().toEpochMilli() }
         .firstOrNull { it > now }
+}
+
+/** The earliest reminder due after [now], or null if there are none left. Ignores whether it is enabled. */
+fun Alarm.nextReminder(now: Long, zone: ZoneId = ZoneId.systemDefault()): DueReminder? {
+    // A snoozed one-off has already had its day.
+    if (reminders.isEmpty() || (days.isEmpty() && snoozeUntil > now)) return null
+    fun LocalDate.millisAt(h: Int, m: Int) = ZonedDateTime.of(atTime(h, m), zone).toInstant().toEpochMilli()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return reminders.mapNotNull { reminder ->
+        val dates = if (days.isNotEmpty()) {
+            // Far enough ahead that a reminder for a weekly alarm is always found.
+            (0L..reminder.daysBefore + 8L).asSequence().map { today.plusDays(it) }.filter { it.dayOfWeek in days }
+        } else {
+            val only = date ?: nextTrigger(now, zone)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            listOfNotNull(only).asSequence()
+        }
+        dates.map { DueReminder(it.minusDays(reminder.daysBefore.toLong()).millisAt(reminder.hour, reminder.minute), it) }
+            .firstOrNull { it.time > now }
+    }.minByOrNull { it.time }
 }

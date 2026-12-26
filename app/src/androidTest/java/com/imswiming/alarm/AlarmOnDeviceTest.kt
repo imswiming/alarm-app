@@ -1,5 +1,6 @@
 package com.imswiming.alarm
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 private const val LONG_TEXT =
     "Take the blue folder to the meeting, ring the supplier about the late delivery, " +
@@ -50,6 +52,15 @@ class AlarmOnDeviceTest {
         val found = device.wait(Until.findObject(selector), timeout)
         assertNotNull("Not on screen: $selector", found)
         return found
+    }
+
+    private fun scrollTo(selector: BySelector): UiObject2 {
+        repeat(6) {
+            device.wait(Until.findObject(selector), 2_000)?.let { return it }
+            val x = device.displayWidth / 2
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 30)
+        }
+        return find(selector)
     }
 
     private fun screenshot(name: String) {
@@ -91,6 +102,29 @@ class AlarmOnDeviceTest {
         Scheduler.cancel(context, 2)
     }
 
+    @Test fun reminderShowsAsNotification() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        val soon = LocalDateTime.now().plusMinutes(1)
+        val alarm = Alarm(
+            4, 7, 0, label = LONG_TEXT, date = soon.toLocalDate().plusDays(1),
+            reminders = listOf(Reminder(1, soon.hour, soon.minute)),
+        )
+        store.save(alarm)
+        Scheduler.apply(context, alarm)
+        val end = System.currentTimeMillis() + 100_000
+        while (manager.activeNotifications.none { it.id == 2004 }) {
+            assertTrue("no reminder notification", System.currentTimeMillis() < end)
+            Thread.sleep(500)
+        }
+        device.openNotification()
+        find(By.textStartsWith("Tomorrow at"))
+        screenshot("reminder")
+        manager.cancelAll()
+        device.pressBack()
+        Scheduler.cancel(context, 4)
+    }
+
     @Test fun addsAlarmsIntoSeparateLists() {
         store.save(
             Alarm(3, 9, 30, date = LocalDate.now().plusDays(40), label = LONG_TEXT),
@@ -101,6 +135,12 @@ class AlarmOnDeviceTest {
         find(By.text("+")).click()
         find(By.text("Save"))
         screenshot("editor")
+        scrollTo(By.text("Add reminder")).click()
+        find(By.text("New reminder"))
+        screenshot("reminder-dialog")
+        find(By.text("Add")).click()
+        scrollTo(By.textStartsWith("The day before at"))
+        screenshot("editor-bottom")
         find(By.text("Save")).click()
         find(By.text("Every day"))
         screenshot("repeating-list")

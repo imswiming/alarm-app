@@ -4,7 +4,7 @@ set +e
 gradle connectedDebugAndroidTest
 status=$?
 mkdir -p screenshots
-for name in ringing editor repeating-list one-off-list; do
+for name in ringing reminder editor reminder-dialog editor-bottom repeating-list one-off-list; do
   adb pull "/sdcard/Download/$name.png" screenshots/
 done
 exit $status

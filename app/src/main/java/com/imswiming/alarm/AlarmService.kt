@@ -58,7 +58,7 @@ class AlarmService : Service() {
             else -> {
                 val id = intent?.getIntExtra(EXTRA_ID, TEST_ID) ?: TEST_ID
                 val alarm = AlarmStore(this).get(id) ?: Alarm(TEST_ID, 0, 0, label = "Test alarm", snoozeMinutes = 1)
-                ring(alarm)
+                ring(alarm.copy(snoozeMinutes = AlarmStore(this).snoozeFor(alarm)))
             }
         }
         return START_NOT_STICKY

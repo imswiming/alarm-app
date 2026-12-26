@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
                 var alarms by remember { mutableStateOf(store.all()) }
                 var editing by remember { mutableStateOf<Alarm?>(null) }
                 var tab by remember { mutableIntStateOf(0) }
+                var defaultSnooze by remember { mutableIntStateOf(store.defaultSnooze) }
                 DisposableEffect(Unit) {
                     val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> alarms = store.all() }
                     store.prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -61,6 +62,11 @@ class MainActivity : ComponentActivity() {
                             else -> null
                         },
                         onFix = ::openPermissionSettings,
+                        defaultSnooze = defaultSnooze,
+                        onDefaultSnooze = {
+                            store.defaultSnooze = it
+                            defaultSnooze = it
+                        },
                         tab = tab,
                         onTab = { tab = it },
                         onAdd = {
@@ -86,6 +92,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     EditScreen(
                         initial = current,
+                        defaultSnooze = defaultSnooze,
                         isNew = alarms.none { it.id == current.id },
                         onCancel = { editing = null },
                         onDelete = {
@@ -97,6 +104,11 @@ class MainActivity : ComponentActivity() {
                             val alarm = it.copy(enabled = true, snoozeUntil = 0)
                             if (alarm.nextTrigger(System.currentTimeMillis()) == null) {
                                 toast("That time has already passed.")
+                            } else if (alarm.reminders.any { r ->
+                                    r.daysBefore == 0 && r.hour * 60 + r.minute >= alarm.hour * 60 + alarm.minute
+                                }
+                            ) {
+                                toast("A reminder on the day must be earlier than the alarm.")
                             } else {
                                 save(alarm)
                                 announce(alarm)

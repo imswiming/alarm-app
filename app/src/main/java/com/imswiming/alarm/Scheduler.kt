@@ -8,12 +8,15 @@ import android.os.Build
 
 const val EXTRA_ID = "alarm_id"
 const val TEST_ID = -1
+const val EXTRA_TIME = "reminder_time"
 
 object Scheduler {
     /** Sets or cancels the system alarm to match [alarm]. */
     fun apply(context: Context, alarm: Alarm) {
         val time = if (alarm.enabled) alarm.nextTrigger(System.currentTimeMillis()) else null
-        if (time != null) setAt(context, alarm.id, time) else cancel(context, alarm.id)
+        if (time == null) return cancel(context, alarm.id)
+        setAt(context, alarm.id, time)
+        applyReminder(context, alarm, System.currentTimeMillis())
     }
 
     fun rescheduleAll(context: Context) {
@@ -38,8 +41,30 @@ object Scheduler {
     }
 
     fun cancel(context: Context, id: Int) {
-        context.getSystemService(AlarmManager::class.java).cancel(operation(context, id))
+        val manager = context.getSystemService(AlarmManager::class.java)
+        manager.cancel(operation(context, id))
+        manager.cancel(reminderOperation(context, id, 0))
     }
+
+    /** Only the next reminder is set; when it fires, the one after is lined up. */
+    fun applyReminder(context: Context, alarm: Alarm, after: Long) {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val due = if (alarm.enabled) alarm.nextReminder(after) else null
+        if (due == null) {
+            manager.cancel(reminderOperation(context, alarm.id, 0))
+        } else if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) {
+            manager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, due.time, reminderOperation(context, alarm.id, due.time),
+            )
+        }
+    }
+
+    private fun reminderOperation(context: Context, id: Int, time: Long) = PendingIntent.getBroadcast(
+        context,
+        id,
+        Intent(context, ReminderReceiver::class.java).putExtra(EXTRA_ID, id).putExtra(EXTRA_TIME, time),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun operation(context: Context, id: Int) = PendingIntent.getBroadcast(
         context,

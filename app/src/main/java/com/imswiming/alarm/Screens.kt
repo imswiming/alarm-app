@@ -2,6 +2,7 @@
 
 package com.imswiming.alarm
 
+import android.content.Context
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -25,6 +26,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.SelectableDates
@@ -88,6 +91,8 @@ fun AlarmListScreen(
     alarms: List<Alarm>,
     warning: String?,
     onFix: () -> Unit,
+    defaultSnooze: Int,
+    onDefaultSnooze: (Int) -> Unit,
     tab: Int,
     onTab: (Int) -> Unit,
     onAdd: () -> Unit,
@@ -96,6 +101,13 @@ fun AlarmListScreen(
     onTest: () -> Unit,
 ) {
     val context = LocalContext.current
+    var settings by remember { mutableStateOf(false) }
+    if (settings) {
+        SnoozeDialog(defaultSnooze, onDismiss = { settings = false }) {
+            onDefaultSnooze(it)
+            settings = false
+        }
+    }
     val shown = if (tab == 0) {
         alarms.filter { it.days.isNotEmpty() }
     } else {
@@ -107,7 +119,10 @@ fun AlarmListScreen(
             Column {
                 TopAppBar(
                     title = { Text("Alarms") },
-                    actions = { TextButton(onClick = onTest) { Text("Test") } },
+                    actions = {
+                        TextButton(onClick = { settings = true }) { Text("Snooze: $defaultSnooze min") }
+                        TextButton(onClick = onTest) { Text("Test") }
+                    },
                 )
                 SecondaryTabRow(selectedTabIndex = tab) {
                     listOf("Repeating", "One-off").forEachIndexed { index, name ->
@@ -157,6 +172,7 @@ fun AlarmListScreen(
 @Composable
 fun EditScreen(
     initial: Alarm,
+    defaultSnooze: Int,
     isNew: Boolean,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
@@ -168,6 +184,8 @@ fun EditScreen(
     var days by remember { mutableStateOf(initial.days) }
     var date by remember { mutableStateOf(initial.date) }
     var pickingDate by remember { mutableStateOf(false) }
+    var reminders by remember { mutableStateOf(initial.reminders) }
+    var addingReminder by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf(initial.label) }
     var sound by remember { mutableStateOf(initial.sound) }
     var vibrate by remember { mutableStateOf(initial.vibrate) }
@@ -192,6 +210,13 @@ fun EditScreen(
         }
     }
 
+    if (addingReminder) {
+        ReminderDialog(onDismiss = { addingReminder = false }) {
+            reminders = (reminders + it).distinct().sortedByDescending { r -> r.daysBefore }
+            addingReminder = false
+        }
+    }
+
     BackHandler(onBack = onCancel)
     Scaffold(
         topBar = {
@@ -212,6 +237,7 @@ fun EditScreen(
                                     sound = sound,
                                     vibrate = vibrate,
                                     snoozeMinutes = snooze,
+                                    reminders = reminders,
                                 ),
                             )
                         },
@@ -268,12 +294,30 @@ fun EditScreen(
                 Text("Vibrate", Modifier.weight(1f))
                 Switch(vibrate, { vibrate = it })
             }
-            Text("Snooze")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(5, 10, 15, 30).forEach {
-                    FilterChip(selected = snooze == it, onClick = { snooze = it }, label = { Text("$it min") })
+            Text("Reminders")
+            reminders.forEach { reminder ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(describeReminder(context, reminder), Modifier.weight(1f))
+                    TextButton(onClick = { reminders = reminders - reminder }) { Text("Remove") }
                 }
             }
+            OutlinedButton(onClick = { addingReminder = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Add reminder")
+            }
+            Text("Snooze")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = snooze == 0,
+                    onClick = { snooze = 0 },
+                    label = { Text("Default ($defaultSnooze min)") },
+                )
+                FilterChip(
+                    selected = snooze != 0,
+                    onClick = { if (snooze == 0) snooze = defaultSnooze },
+                    label = { Text("Custom") },
+                )
+            }
+            if (snooze != 0) Stepper(snooze, 1..60, "min") { snooze = it }
             if (!isNew) TextButton(onClick = onDelete) { Text("Delete alarm", color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -302,4 +346,70 @@ private fun DateDialog(initial: LocalDate?, onDismiss: () -> Unit, onPick: (Loca
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     ) { DatePicker(state) }
+}
+
+private fun describeReminder(context: Context, reminder: Reminder): String {
+    val day = when (reminder.daysBefore) {
+        0 -> "On the day"
+        1 -> "The day before"
+        else -> "${reminder.daysBefore} days before"
+    }
+    val time = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, reminder.hour)
+        set(Calendar.MINUTE, reminder.minute)
+    }.time
+    return "$day at ${DateFormat.getTimeFormat(context).format(time)}"
+}
+
+@Composable
+private fun Stepper(value: Int, range: IntRange, unit: String, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        OutlinedButton(onClick = { onChange(value - 1) }, enabled = value > range.first) { Text("−") }
+        Text("$value $unit", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = { onChange(value + 1) }, enabled = value < range.last) { Text("+") }
+    }
+}
+
+@Composable
+private fun SnoozeDialog(initial: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var minutes by remember { mutableIntStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Default snooze") },
+        text = { Stepper(minutes, 1..60, "min") { minutes = it } },
+        confirmButton = { TextButton(onClick = { onSave(minutes) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ReminderDialog(onDismiss: () -> Unit, onAdd: (Reminder) -> Unit) {
+    // 0 is on the day, 1 the day before, 2 means "more days".
+    var choice by remember { mutableIntStateOf(1) }
+    var more by remember { mutableIntStateOf(3) }
+    val time = rememberTimePickerState(18, 0, DateFormat.is24HourFormat(LocalContext.current))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New reminder") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("On the day", "Day before", "Days before").forEachIndexed { index, name ->
+                        FilterChip(selected = choice == index, onClick = { choice = index }, label = { Text(name) })
+                    }
+                }
+                if (choice == 2) Stepper(more, 2..365, "days before") { more = it }
+                TimeInput(time)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(Reminder(if (choice == 2) more else choice, time.hour, time.minute)) }) {
+                Text("Add")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

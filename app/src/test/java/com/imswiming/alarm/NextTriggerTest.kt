@@ -48,4 +48,31 @@ class NextTriggerTest {
 
     @Test fun pastDateNeverRings() =
         assertNull(next(Alarm(1, 7, 0, date = LocalDate.parse("2026-12-28")), "2026-12-28T07:00"))
+
+    private fun reminder(alarm: Alarm, now: String) = alarm.nextReminder(at(now), zone)?.time
+
+    @Test fun earliestReminderComesFirst() {
+        val alarm = Alarm(
+            1, 7, 0, date = LocalDate.parse("2027-03-15"),
+            reminders = listOf(Reminder(0, 6, 0), Reminder(1, 18, 0), Reminder(5, 9, 30)),
+        )
+        assertEquals(at("2027-03-10T09:30"), reminder(alarm, "2026-12-28T06:00"))
+        assertEquals(at("2027-03-14T18:00"), reminder(alarm, "2027-03-10T09:30"))
+        assertEquals(at("2027-03-15T06:00"), reminder(alarm, "2027-03-14T18:00"))
+        assertNull(reminder(alarm, "2027-03-15T06:00"))
+    }
+
+    @Test fun weeklyAlarmRemindsBeforeEveryOccurrence() {
+        val alarm = Alarm(1, 7, 0, days = setOf(DayOfWeek.FRIDAY), reminders = listOf(Reminder(1, 18, 0)))
+        assertEquals(at("2026-12-31T18:00"), reminder(alarm, "2026-12-28T06:00"))
+        assertEquals(at("2027-01-07T18:00"), reminder(alarm, "2026-12-31T18:00"))
+    }
+
+    @Test fun reminderLongerThanAWeekOnAWeeklyAlarm() = assertEquals(
+        at("2026-12-29T08:00"),
+        reminder(
+            Alarm(1, 7, 0, days = setOf(DayOfWeek.FRIDAY), reminders = listOf(Reminder(10, 8, 0))),
+            "2026-12-28T09:00",
+        ),
+    )
 }

@@ -23,6 +23,12 @@ class AlarmStore(context: Context) {
 
     fun get(id: Int): Alarm? = all().find { it.id == id }
 
+    var defaultSnooze: Int
+        get() = prefs.getInt("defaultSnooze", 10)
+        set(value) = prefs.edit().putInt("defaultSnooze", value).apply()
+
+    fun snoozeFor(alarm: Alarm) = if (alarm.snoozeMinutes > 0) alarm.snoozeMinutes else defaultSnooze
+
     fun save(alarm: Alarm) = write(all().filter { it.id != alarm.id } + alarm)
 
     fun delete(id: Int) = write(all().filter { it.id != id })
@@ -47,6 +53,10 @@ class AlarmStore(context: Context) {
         .put("snoozeMinutes", a.snoozeMinutes)
         .put("enabled", a.enabled)
         .put("snoozeUntil", a.snoozeUntil)
+        .put(
+            "reminders",
+            JSONArray(a.reminders.map { JSONObject().put("days", it.daysBefore).put("hour", it.hour).put("minute", it.minute) }),
+        )
 
     // Use opt* with defaults for any field added later, so updates keep old alarms.
     private fun fromJson(o: JSONObject) = Alarm(
@@ -58,8 +68,14 @@ class AlarmStore(context: Context) {
         label = o.optString("label"),
         sound = o.optString("sound"),
         vibrate = o.optBoolean("vibrate", true),
-        snoozeMinutes = o.optInt("snoozeMinutes", 10),
+        snoozeMinutes = o.optInt("snoozeMinutes"),
         enabled = o.optBoolean("enabled", true),
         snoozeUntil = o.optLong("snoozeUntil"),
+        reminders = o.optJSONArray("reminders")?.let { array ->
+            List(array.length()) {
+                val r = array.getJSONObject(it)
+                Reminder(r.getInt("days"), r.getInt("hour"), r.getInt("minute"))
+            }
+        } ?: emptyList(),
     )
 }
