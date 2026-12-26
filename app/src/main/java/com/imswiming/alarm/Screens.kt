@@ -35,6 +35,8 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.Card
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -75,6 +77,9 @@ private fun formatDate(date: LocalDate) =
     date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
 
 private fun describeWhen(alarm: Alarm) = when {
+    alarm.days.isNotEmpty() && alarm.everyWeeks > 1 ->
+        "Every ${alarm.everyWeeks} weeks: " + alarm.days.sorted().joinToString(" ") { it.shortName() } +
+            (alarm.date?.let { ", from ${formatDate(it)}" } ?: "")
     alarm.days.isNotEmpty() -> describeDays(alarm.days)
     alarm.date != null -> formatDate(alarm.date)
     else -> "Next time"
@@ -93,6 +98,9 @@ fun AlarmListScreen(
     onFix: () -> Unit,
     defaultSnooze: Int,
     onDefaultSnooze: (Int) -> Unit,
+    calendars: () -> List<DeviceCalendar>,
+    calendarId: Long,
+    onCalendar: (Long) -> Unit,
     tab: Int,
     onTab: (Int) -> Unit,
     onAdd: () -> Unit,
@@ -103,8 +111,9 @@ fun AlarmListScreen(
     val context = LocalContext.current
     var settings by remember { mutableStateOf(false) }
     if (settings) {
-        SnoozeDialog(defaultSnooze, onDismiss = { settings = false }) {
-            onDefaultSnooze(it)
+        SettingsDialog(defaultSnooze, calendars(), calendarId, onDismiss = { settings = false }) { minutes, calendar ->
+            onDefaultSnooze(minutes)
+            if (calendar != calendarId) onCalendar(calendar)
             settings = false
         }
     }
@@ -115,7 +124,7 @@ fun AlarmListScreen(
                 TopAppBar(
                     title = { Text("Alarms") },
                     actions = {
-                        TextButton(onClick = { settings = true }) { Text("Snooze: $defaultSnooze min") }
+                        TextButton(onClick = { settings = true }) { Text("Settings") }
                         TextButton(onClick = onTest) { Text("Test") }
                     },
                 )
@@ -182,7 +191,11 @@ fun EditScreen(
     val time = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
     var repeating by remember { mutableStateOf(initial.days.isNotEmpty()) }
     var days by remember { mutableStateOf(initial.days) }
-    var date by remember { mutableStateOf(initial.date) }
+    var date by remember { mutableStateOf(initial.date.takeIf { initial.days.isEmpty() }) }
+    var everyWeeks by remember { mutableIntStateOf(initial.everyWeeks) }
+    var startDate by remember { mutableStateOf(initial.date.takeIf { initial.days.isNotEmpty() } ?: LocalDate.now()) }
+    var showInCalendar by remember { mutableStateOf(initial.showInCalendar) }
+    var pickingStart by remember { mutableStateOf(false) }
     var pickingDate by remember { mutableStateOf(false) }
     var reminders by remember { mutableStateOf(initial.reminders) }
     var addingReminder by remember { mutableStateOf(false) }
@@ -210,6 +223,13 @@ fun EditScreen(
         }
     }
 
+    if (pickingStart) {
+        DateDialog(startDate, onDismiss = { pickingStart = false }) {
+            startDate = it
+            pickingStart = false
+        }
+    }
+
     if (addingReminder) {
         ReminderDialog(onDismiss = { addingReminder = false }) {
             reminders = (reminders + it).distinct().sortedByDescending { r -> r.daysBefore }
@@ -232,7 +252,10 @@ fun EditScreen(
                                     hour = time.hour,
                                     minute = time.minute,
                                     days = if (repeating) days else emptySet(),
-                                    date = if (repeating) null else date,
+                                    // Only alarms that skip weeks need to know which week is first.
+                                    date = if (!repeating) date else startDate.takeIf { everyWeeks > 1 },
+                                    everyWeeks = if (repeating) everyWeeks else 1,
+                                    showInCalendar = showInCalendar,
                                     label = label.trim(),
                                     sound = sound,
                                     vibrate = vibrate,
@@ -268,6 +291,13 @@ fun EditScreen(
                         )
                     }
                 }
+                Text("Repeat every")
+                Stepper(everyWeeks, 1..52, if (everyWeeks == 1) "week" else "weeks") { everyWeeks = it }
+                if (everyWeeks > 1) {
+                    OutlinedButton(onClick = { pickingStart = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Starting: ${formatDate(startDate)}")
+                    }
+                }
             } else {
                 OutlinedButton(onClick = { pickingDate = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Date: ${date?.let(::formatDate) ?: "Next time"}")
@@ -293,6 +323,13 @@ fun EditScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Vibrate", Modifier.weight(1f))
                 Switch(vibrate, { vibrate = it })
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { showInCalendar = !showInCalendar },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Show in Google Calendar", Modifier.weight(1f))
+                Checkbox(showInCalendar, { showInCalendar = it })
             }
             Text("Reminders")
             reminders.forEach { reminder ->
@@ -371,13 +408,44 @@ private fun Stepper(value: Int, range: IntRange, unit: String, onChange: (Int) -
 }
 
 @Composable
-private fun SnoozeDialog(initial: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
-    var minutes by remember { mutableIntStateOf(initial) }
+private fun SettingsDialog(
+    snooze: Int,
+    calendars: List<DeviceCalendar>,
+    calendarId: Long,
+    onDismiss: () -> Unit,
+    onSave: (Int, Long) -> Unit,
+) {
+    var minutes by remember { mutableIntStateOf(snooze) }
+    var chosen by remember { mutableStateOf(calendarId) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Default snooze") },
-        text = { Stepper(minutes, 1..60, "min") { minutes = it } },
-        confirmButton = { TextButton(onClick = { onSave(minutes) }) { Text("OK") } },
+        title = { Text("Settings") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Default snooze")
+                Stepper(minutes, 1..60, "min") { minutes = it }
+                Text("Calendar", Modifier.padding(top = 16.dp))
+                if (calendars.isEmpty()) Text("None available. Check calendar access.")
+                // With nothing chosen yet, the first one is in use.
+                val selected = calendars.find { it.id == chosen } ?: calendars.firstOrNull()
+                calendars.forEach { calendar ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { chosen = calendar.id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = calendar == selected, onClick = { chosen = calendar.id })
+                        Column {
+                            Text(calendar.name)
+                            Text(calendar.account, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(minutes, chosen) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

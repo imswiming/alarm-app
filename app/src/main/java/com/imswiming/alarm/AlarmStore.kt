@@ -27,6 +27,11 @@ class AlarmStore(context: Context) {
         get() = prefs.getInt("defaultSnooze", 10)
         set(value) = prefs.edit().putInt("defaultSnooze", value).apply()
 
+    /** The calendar chosen in settings, or -1 to pick one automatically. */
+    var calendarId: Long
+        get() = prefs.getLong("calendarId", -1)
+        set(value) = prefs.edit().putLong("calendarId", value).apply()
+
     fun snoozeFor(alarm: Alarm) = if (alarm.snoozeMinutes > 0) alarm.snoozeMinutes else defaultSnooze
 
     fun save(alarm: Alarm) = write(all().filter { it.id != alarm.id } + alarm)
@@ -61,6 +66,10 @@ class AlarmStore(context: Context) {
         .put("enabled", a.enabled)
         .put("snoozeUntil", a.snoozeUntil)
         .put("doneAt", a.doneAt)
+        .put("everyWeeks", a.everyWeeks)
+        .put("showInCalendar", a.showInCalendar)
+        .put("eventId", a.eventId)
+        .put("eventKey", a.eventKey)
         .put(
             "reminders",
             JSONArray(a.reminders.map { JSONObject().put("days", it.daysBefore).put("hour", it.hour).put("minute", it.minute) }),
@@ -80,6 +89,10 @@ class AlarmStore(context: Context) {
         enabled = o.optBoolean("enabled", true),
         snoozeUntil = o.optLong("snoozeUntil"),
         doneAt = o.optLong("doneAt"),
+        everyWeeks = o.optInt("everyWeeks", 1),
+        showInCalendar = o.optBoolean("showInCalendar", true),
+        eventId = o.optLong("eventId"),
+        eventKey = o.optString("eventKey"),
         reminders = o.optJSONArray("reminders")?.let { array ->
             List(array.length()) {
                 val r = array.getJSONObject(it)

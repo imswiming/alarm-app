@@ -1,6 +1,7 @@
 # Alarm
 
-A personal Android alarm clock with repeating and one-off alarms.
+A personal Android alarm clock with repeating and one-off alarms, reminders, and one-way
+copying of alarms into the phone's Google Calendar.
 
 Every push to `main` is tested on an emulator, then published as a release.
 

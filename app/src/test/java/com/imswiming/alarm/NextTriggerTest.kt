@@ -87,4 +87,23 @@ class NextTriggerTest {
         )
         assertEquals(listOf(6, 4, 2, 3, 5, 1), alarms.sortedForList(at("2026-12-28T06:00"), zone).map { it.id })
     }
+
+    private val fortnightly = Alarm(
+        1, 7, 0, days = setOf(DayOfWeek.FRIDAY), everyWeeks = 2, date = LocalDate.parse("2026-12-28"),
+    )
+
+    @Test fun everyTwoWeeksSkipsTheWeekBetween() {
+        assertEquals(at("2027-01-01T07:00"), next(fortnightly, "2026-12-28T06:00"))
+        assertEquals(at("2027-01-15T07:00"), next(fortnightly, "2027-01-01T07:00"))
+    }
+
+    @Test fun waitsForItsStartDate() = assertEquals(
+        at("2027-03-05T07:00"),
+        next(fortnightly.copy(everyWeeks = 3, date = LocalDate.parse("2027-03-01")), "2026-12-28T06:00"),
+    )
+
+    @Test fun reminderFollowsTheSkippedWeeks() = assertEquals(
+        at("2027-01-14T18:00"),
+        reminder(fortnightly.copy(reminders = listOf(Reminder(1, 18, 0))), "2027-01-01T07:00"),
+    )
 }

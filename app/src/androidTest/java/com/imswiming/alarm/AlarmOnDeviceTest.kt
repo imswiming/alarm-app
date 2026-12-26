@@ -1,8 +1,14 @@
 package com.imswiming.alarm
 
 import android.app.NotificationManager
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.CalendarContract
+import android.provider.CalendarContract.Calendars
+import android.provider.CalendarContract.Events
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -18,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -35,6 +42,7 @@ class AlarmOnDeviceTest {
 
     @Before fun setUp() {
         device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        CalendarSync.PERMISSIONS.forEach { device.executeShellCommand("pm grant ${context.packageName} $it") }
         device.wakeUp()
         device.executeShellCommand("wm dismiss-keyguard")
         store.all().forEach {
@@ -131,6 +139,57 @@ class AlarmOnDeviceTest {
         manager.cancelAll()
         device.pressBack()
         Scheduler.cancel(context, 4)
+    }
+
+    /** A local calendar standing in for the Google one, which an emulator doesn't have. */
+    private fun makeCalendar(): Uri {
+        val uri = Calendars.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+            .appendQueryParameter(Calendars.ACCOUNT_NAME, "test")
+            .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            .build()
+        val values = ContentValues().apply {
+            put(Calendars.ACCOUNT_NAME, "test")
+            put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+            put(Calendars.NAME, "test")
+            put(Calendars.CALENDAR_DISPLAY_NAME, "Test calendar")
+            put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
+            put(Calendars.OWNER_ACCOUNT, "test")
+        }
+        return ContentUris.withAppendedId(uri, ContentUris.parseId(context.contentResolver.insert(uri, values)!!))
+    }
+
+    private fun events(): List<Pair<String, String?>> {
+        val found = mutableListOf<Pair<String, String?>>()
+        context.contentResolver.query(
+            Events.CONTENT_URI, arrayOf(Events.TITLE, Events.RRULE), "${Events.DELETED} = 0", null, null,
+        )!!.use { while (it.moveToNext()) found += it.getString(0) to it.getString(1) }
+        return found
+    }
+
+    @Test fun calendarFollowsTheTickBoxAndDelete() {
+        val calendar = makeCalendar()
+        try {
+            store.calendarId = ContentUris.parseId(calendar)
+            val days = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
+            store.save(Alarm(5, 7, 0, label = "Bins", days = days, everyWeeks = 2, date = LocalDate.now()))
+            CalendarSync.sync(context)
+            CalendarSync.sync(context)
+            assertEquals(listOf("Bins" to "FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=MO,FR"), events())
+
+            store.save(store.get(5)!!.copy(showInCalendar = false))
+            CalendarSync.sync(context)
+            assertTrue("unticked but still there", events().isEmpty())
+
+            store.save(store.get(5)!!.copy(showInCalendar = true))
+            CalendarSync.sync(context)
+            assertEquals(1, events().size)
+            CalendarSync.remove(context, store.get(5)!!)
+            assertTrue("deleted but still there", events().isEmpty())
+        } finally {
+            context.contentResolver.delete(calendar, null, null)
+            store.calendarId = -1
+        }
     }
 
     @Test fun addsAlarmsIntoSeparateLists() {

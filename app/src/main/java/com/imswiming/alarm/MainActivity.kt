@@ -26,12 +26,15 @@ import java.time.DayOfWeek
 class MainActivity : ComponentActivity() {
     private var needsNotifications by mutableStateOf(false)
     private var needsFullScreen by mutableStateOf(false)
+    private var needsCalendar by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Scheduler.rescheduleAll(this)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        val wanted = CalendarSync.PERMISSIONS +
+            if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        requestPermissions(wanted, 0)
 
         val store = AlarmStore(this)
         setContent {
@@ -50,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 fun save(alarm: Alarm) {
                     store.save(alarm)
                     Scheduler.apply(this, alarm)
+                    CalendarSync.sync(this)
                 }
 
                 val current = editing
@@ -59,6 +63,8 @@ class MainActivity : ComponentActivity() {
                         warning = when {
                             needsNotifications -> "Notifications are off, so alarms can't show. Tap to fix."
                             needsFullScreen -> "Full-screen alarms are off. Tap to fix."
+                            needsCalendar && alarms.any { it.showInCalendar } ->
+                                "Calendar access is off, so alarms aren't added to your calendar. Tap to fix."
                             else -> null
                         },
                         onFix = ::openPermissionSettings,
@@ -66,6 +72,12 @@ class MainActivity : ComponentActivity() {
                         onDefaultSnooze = {
                             store.defaultSnooze = it
                             defaultSnooze = it
+                        },
+                        calendars = { CalendarSync.calendars(this) },
+                        calendarId = store.calendarId,
+                        onCalendar = {
+                            store.calendarId = it
+                            CalendarSync.sync(this)
                         },
                         tab = tab,
                         onTab = { tab = it },
@@ -97,11 +109,20 @@ class MainActivity : ComponentActivity() {
                         onCancel = { editing = null },
                         onDelete = {
                             Scheduler.cancel(this, current.id)
+                            store.get(current.id)?.let { CalendarSync.remove(this, it) }
                             store.delete(current.id)
                             editing = null
                         },
                         onSave = {
-                            val alarm = it.copy(enabled = true, snoozeUntil = 0, doneAt = 0)
+                            // The calendar may have been updated while the editor was open.
+                            val stored = store.get(it.id)
+                            val alarm = it.copy(
+                                enabled = true,
+                                snoozeUntil = 0,
+                                doneAt = 0,
+                                eventId = stored?.eventId ?: 0,
+                                eventKey = stored?.eventKey ?: "",
+                            )
                             if (alarm.nextTrigger(System.currentTimeMillis()) == null) {
                                 toast("That time has already passed.")
                             } else if (alarm.reminders.any { r ->
@@ -126,12 +147,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Scheduler.cleanUp(this)
+        CalendarSync.sync(this)
         checkPermissions()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         checkPermissions()
+        CalendarSync.sync(this)
     }
 
     private fun checkPermissions() {
@@ -140,9 +163,14 @@ class MainActivity : ComponentActivity() {
             (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
         needsFullScreen = Build.VERSION.SDK_INT >= 34 && !manager.canUseFullScreenIntent()
+        needsCalendar = !CalendarSync.allowed(this)
     }
 
     private fun openPermissionSettings() {
+        if (!needsNotifications && !needsFullScreen && needsCalendar) {
+            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+            return startActivity(details)
+        }
         val intent = if (!needsNotifications && Build.VERSION.SDK_INT >= 34) {
             Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
         } else {

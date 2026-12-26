@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 
 data class Alarm(
     val id: Int,
@@ -12,7 +13,10 @@ data class Alarm(
     val minute: Int,
     /** Days it repeats on. Empty means it rings once. */
     val days: Set<DayOfWeek> = emptySet(),
-    /** Calendar date of a one-off alarm. Null means the next time the clock reaches it. */
+    /**
+     * One-off: its calendar date, null meaning the next time the clock reaches it.
+     * Repeating: the date it starts from, or null to start straight away.
+     */
     val date: LocalDate? = null,
     val label: String = "",
     /** Sound URI, or empty for the phone's default alarm sound. */
@@ -26,6 +30,12 @@ data class Alarm(
     val reminders: List<Reminder> = emptyList(),
     /** When a one-off alarm finished (epoch millis), or 0. It is deleted a day later. */
     val doneAt: Long = 0,
+    /** Repeating alarms ring every this many weeks, counted from the week of [date]. */
+    val everyWeeks: Int = 1,
+    val showInCalendar: Boolean = true,
+    /** The calendar event made for this alarm (0 for none), and what it was made from. */
+    val eventId: Long = 0,
+    val eventKey: String = "",
 )
 
 /** A notification [daysBefore] days ahead of the alarm (0 is the day itself). */
@@ -34,6 +44,17 @@ data class Reminder(val daysBefore: Int, val hour: Int, val minute: Int)
 /** When the next reminder is due, and the date of the alarm it is about. */
 data class DueReminder(val time: Long, val alarmDate: LocalDate)
 
+private fun LocalDate.monday() = minusDays(dayOfWeek.ordinal.toLong())
+
+/** The dates a repeating alarm falls on, looking [span] days past [from] or its start date. */
+fun Alarm.repeatDates(from: LocalDate, span: Long = 7L * everyWeeks + 7): Sequence<LocalDate> {
+    val first = maxOf(from, date ?: from)
+    return (0L..span).asSequence()
+        .map { first.plusDays(it) }
+        .filter { it.dayOfWeek in days }
+        .filter { date == null || ChronoUnit.WEEKS.between(date.monday(), it.monday()) % everyWeeks == 0L }
+}
+
 /**
  * The next time (epoch millis) this alarm should ring after [now], ignoring whether
  * it is enabled. Null if it is a one-off whose date and time have passed.
@@ -41,13 +62,10 @@ data class DueReminder(val time: Long, val alarmDate: LocalDate)
 fun Alarm.nextTrigger(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
     if (snoozeUntil > now) return snoozeUntil
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val candidates = if (days.isEmpty() && date != null) {
-        sequenceOf(date)
-    } else {
-        // Eight days covers "same weekday next week".
-        (0L..7L).asSequence()
-            .map { today.plusDays(it) }
-            .filter { days.isEmpty() || it.dayOfWeek in days }
+    val candidates = when {
+        days.isNotEmpty() -> repeatDates(today)
+        date != null -> sequenceOf(date)
+        else -> sequenceOf(today, today.plusDays(1))
     }
     return candidates
         .map { ZonedDateTime.of(it.atTime(hour, minute), zone).toInstant().toEpochMilli() }
@@ -62,8 +80,8 @@ fun Alarm.nextReminder(now: Long, zone: ZoneId = ZoneId.systemDefault()): DueRem
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     return reminders.mapNotNull { reminder ->
         val dates = if (days.isNotEmpty()) {
-            // Far enough ahead that a reminder for a weekly alarm is always found.
-            (0L..reminder.daysBefore + 8L).asSequence().map { today.plusDays(it) }.filter { it.dayOfWeek in days }
+            // Far enough ahead that the next reminder is always found.
+            repeatDates(today, reminder.daysBefore + 7L * everyWeeks + 8)
         } else {
             val only = date ?: nextTrigger(now, zone)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
             listOfNotNull(only).asSequence()
