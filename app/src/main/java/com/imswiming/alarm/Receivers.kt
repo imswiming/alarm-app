@@ -7,7 +7,8 @@ import android.content.Intent
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(EXTRA_ID, 0)
-        if (id != TEST_ID) {
+        if (id == TIMER_ID) AlarmStore(context).timerEndsAt = 0
+        if (id != TEST_ID && id != TIMER_ID) {
             val store = AlarmStore(context)
             val alarm = store.get(id) ?: return
             if (!alarm.enabled) return

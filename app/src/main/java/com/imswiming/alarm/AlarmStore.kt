@@ -37,6 +37,11 @@ class AlarmStore(context: Context) {
         get() = prefs.getStringSet("orphanEvents", emptySet()).orEmpty().map { it.toLong() }.toSet()
         set(value) = prefs.edit().putStringSet("orphanEvents", value.map { it.toString() }.toSet()).apply()
 
+    /** When the running timer rings (epoch millis), or 0 if none is running. */
+    var timerEndsAt: Long
+        get() = prefs.getLong("timerEndsAt", 0)
+        set(value) = prefs.edit().putLong("timerEndsAt", value).apply()
+
     fun snoozeFor(alarm: Alarm) = if (alarm.snoozeMinutes > 0) alarm.snoozeMinutes else defaultSnooze
 
     fun save(alarm: Alarm) = write(all().filter { it.id != alarm.id } + alarm)

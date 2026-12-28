@@ -18,6 +18,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,9 +44,13 @@ class MainActivity : ComponentActivity() {
                 var alarms by remember { mutableStateOf(store.all()) }
                 var editing by remember { mutableStateOf<Alarm?>(null) }
                 var tab by remember { mutableIntStateOf(0) }
+                var timerEnd by remember { mutableLongStateOf(store.timerEndsAt) }
                 var defaultSnooze by remember { mutableIntStateOf(store.defaultSnooze) }
                 DisposableEffect(Unit) {
-                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> alarms = store.all() }
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                        alarms = store.all()
+                        timerEnd = store.timerEndsAt
+                    }
                     store.prefs.registerOnSharedPreferenceChangeListener(listener)
                     alarms = store.all()
                     onDispose { store.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -81,6 +86,15 @@ class MainActivity : ComponentActivity() {
                         onCalendar = {
                             store.calendarId = it
                             CalendarSync.sync(this)
+                        },
+                        timerEndsAt = timerEnd,
+                        onStartTimer = { millis ->
+                            Scheduler.startTimer(this, millis)
+                            timerEnd = store.timerEndsAt
+                        },
+                        onCancelTimer = {
+                            Scheduler.cancelTimer(this)
+                            timerEnd = 0
                         },
                         tab = tab,
                         onTab = { tab = it },

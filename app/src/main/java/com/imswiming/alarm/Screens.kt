@@ -52,7 +52,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,6 +106,9 @@ fun AlarmListScreen(
     calendars: () -> List<DeviceCalendar>,
     calendarId: Long,
     onCalendar: (Long) -> Unit,
+    timerEndsAt: Long,
+    onStartTimer: (Long) -> Unit,
+    onCancelTimer: () -> Unit,
     tab: Int,
     onTab: (Int) -> Unit,
     onAdd: () -> Unit,
@@ -129,14 +137,18 @@ fun AlarmListScreen(
                     },
                 )
                 SecondaryTabRow(selectedTabIndex = tab) {
-                    listOf("Repeating", "One-off").forEachIndexed { index, name ->
+                    listOf("Repeating", "One-off", "Timer").forEachIndexed { index, name ->
                         Tab(selected = tab == index, onClick = { onTab(index) }, text = { Text(name) })
                     }
                 }
             }
         },
-        floatingActionButton = { FloatingActionButton(onClick = onAdd) { Text("+", fontSize = 28.sp) } },
+        floatingActionButton = { if (tab != 2) FloatingActionButton(onClick = onAdd) { Text("+", fontSize = 28.sp) } },
     ) { padding ->
+        if (tab == 2) {
+            TimerPanel(Modifier.padding(padding), timerEndsAt, onStartTimer, onCancelTimer)
+            return@Scaffold
+        }
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 96.dp),
@@ -174,6 +186,51 @@ fun AlarmListScreen(
                 }
             }
             item { Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+@Composable
+private fun TimerPanel(modifier: Modifier, endsAt: Long, onStart: (Long) -> Unit, onCancel: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(endsAt) {
+        while (endsAt > 0) {
+            now = System.currentTimeMillis()
+            delay(250)
+        }
+    }
+    var hours by remember { mutableStateOf("0") }
+    var minutes by remember { mutableStateOf("5") }
+    var seconds by remember { mutableStateOf("0") }
+    Column(
+        modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (endsAt > 0) {
+            val left = ((endsAt - now + 999) / 1000).coerceAtLeast(0)
+            Text("%d:%02d:%02d".format(left / 3600, left % 3600 / 60, left % 60), fontSize = 64.sp)
+            OutlinedButton(onClick = onCancel, modifier = Modifier.padding(top = 24.dp)) { Text("Cancel timer") }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Triple("Hours", hours, { v: String -> hours = v }),
+                    Triple("Min", minutes, { v: String -> minutes = v }),
+                    Triple("Sec", seconds, { v: String -> seconds = v })).forEach { (name, value, set) ->
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { v -> set(v.filter(Char::isDigit).take(2)) },
+                        label = { Text(name) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            val total = ((hours.toIntOrNull() ?: 0) * 3600L + (minutes.toIntOrNull() ?: 0) * 60L +
+                (seconds.toIntOrNull() ?: 0)) * 1000
+            Button(onClick = { onStart(total) }, enabled = total > 0, modifier = Modifier.padding(top = 24.dp)) {
+                Text("Start")
+            }
         }
     }
 }

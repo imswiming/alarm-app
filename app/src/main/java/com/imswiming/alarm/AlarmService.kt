@@ -79,7 +79,9 @@ class AlarmService : Service() {
             ACTION_SNOOZE -> stopRinging(id, snooze = true)
             ACTION_DISMISS -> stopRinging(id, snooze = false)
             else -> {
-                val alarm = AlarmStore(this).get(id) ?: Alarm(TEST_ID, 0, 0, label = "Test alarm", snoozeMinutes = 1)
+                val alarm = AlarmStore(this).get(id)
+                    ?: if (id == TIMER_ID) Alarm(TIMER_ID, 0, 0, label = "Timer finished", snoozeMinutes = 1)
+                    else Alarm(TEST_ID, 0, 0, label = "Test alarm", snoozeMinutes = 1)
                 ring(alarm.copy(snoozeMinutes = AlarmStore(this).snoozeFor(alarm)))
             }
         }
@@ -228,7 +230,7 @@ class AlarmService : Service() {
         val text = alarms.map { it.label }.filter { it.isNotEmpty() }.joinToString("\n")
         val builder = Notification.Builder(this, if (quiet) CHANNEL_QUIET else CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_alarm)
-            .setContentTitle(if (single != null) "Alarm" else "${alarms.size} alarms")
+            .setContentTitle(if (single?.id == TIMER_ID) "Timer" else if (single != null) "Alarm" else "${alarms.size} alarms")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setCategory(Notification.CATEGORY_ALARM)
@@ -259,8 +261,9 @@ class AlarmService : Service() {
 
     private fun snooze(ringing: Alarm) {
         val until = System.currentTimeMillis() + ringing.snoozeMinutes * 60_000L
-        if (ringing.id == TEST_ID) {
-            Scheduler.setAt(this, TEST_ID, until)
+        if (ringing.id == TEST_ID || ringing.id == TIMER_ID) {
+            if (ringing.id == TIMER_ID) AlarmStore(this).timerEndsAt = until
+            Scheduler.setAt(this, ringing.id, until)
             return
         }
         val store = AlarmStore(this)

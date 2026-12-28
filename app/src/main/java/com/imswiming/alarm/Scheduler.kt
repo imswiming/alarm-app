@@ -8,6 +8,7 @@ import android.os.Build
 
 const val EXTRA_ID = "alarm_id"
 const val TEST_ID = -1
+const val TIMER_ID = -2
 const val EXTRA_TIME = "reminder_time"
 
 object Scheduler {
@@ -33,7 +34,20 @@ object Scheduler {
             if (alarm != it) store.save(alarm)
             apply(context, alarm)
         }
+        val endsAt = store.timerEndsAt
+        if (endsAt > now) setAt(context, TIMER_ID, endsAt) else if (endsAt > 0) store.timerEndsAt = 0
         cleanUp(context)
+    }
+
+    fun startTimer(context: Context, millis: Long) {
+        val endsAt = System.currentTimeMillis() + millis
+        AlarmStore(context).timerEndsAt = endsAt
+        setAt(context, TIMER_ID, endsAt)
+    }
+
+    fun cancelTimer(context: Context) {
+        AlarmStore(context).timerEndsAt = 0
+        cancel(context, TIMER_ID)
     }
 
     fun cleanUp(context: Context) {
